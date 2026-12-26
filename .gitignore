@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+dist-ssr/
+
+# local real reports (contain customer PII — NEVER commit)
+samples/
+*.xlsx
+*.xls
+*.csv
+!docs/**/*.csv
+
+# local files
+.DS_Store
+*.local
+*.log
+.env
+.env.*
+.vite/
+coverage/
