@@ -335,6 +335,7 @@ export default function App() {
           `方案已生成：${result.plan.metrics.vehicles} 辆车 · ${result.plan.metrics.stops} 站 · ${result.plan.metrics.orders} 单 · 高德驾车路线`,
         );
       }
+      for (const w of geo.warnings) pushToast('info', w);
     } catch (e) {
       if (job !== jobRef.current || e instanceof PlanCancelledError) return;
       setProgress(null);
@@ -537,13 +538,13 @@ export default function App() {
     setActiveTab('loading');
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!plan) {
       pushToast('error', '还没有可导出的方案，请先规划');
       return;
     }
     try {
-      exportPlanWorkbook(plan);
+      await exportPlanWorkbook(plan);
       pushToast('success', '已导出 Excel 工作簿（装车单 / 车辆汇总 / 订单明细）');
     } catch (e) {
       pushToast('error', `导出失败：${errText(e)}`);

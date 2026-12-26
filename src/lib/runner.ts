@@ -40,6 +40,7 @@ export interface GeocodeSelectionResult {
   orders: Order[];
   depot: Depot;
   failures: GeoFailure[];
+  warnings: string[];
   doneCount: number;
 }
 
@@ -127,6 +128,8 @@ export async function geocodeSelection(args: GeocodeSelectionArgs): Promise<Geoc
   const province = mostCommon(selected.map((o) => o.province));
   const city = mostCommon(selected.map((o) => o.city));
   const failures: GeoFailure[] = [];
+  const warnings: string[] = [];
+  const depotHasAddress = Boolean((depotOption.address || '').trim());
   const depotFull = composeDepotAddress(depotOption.address, province, city);
 
   /* ---------------------------------- depot --------------------------------- */
@@ -184,11 +187,13 @@ export async function geocodeSelection(args: GeocodeSelectionArgs): Promise<Geoc
         source: 'unset',
         error: err || '集货点定位失败',
       };
+      // A report without a warehouse address (e.g. a minimal CSV) can still be planned:
+      // fall back to the centroid of located stops once geocoding finishes.
       failures.push({ kind: 'depot', address: depotOption.address || depotOption.name, error: depot.error as string, uids: [] });
     }
   }
   if (isCancelled()) {
-    return { cancelled: true, orders: work, depot, failures, doneCount: 0 };
+    return { cancelled: true, orders: work, depot, failures, warnings, doneCount: 0 };
   }
 
   /* ---------------------------------- stops --------------------------------- */
@@ -253,7 +258,32 @@ export async function geocodeSelection(args: GeocodeSelectionArgs): Promise<Geoc
   });
 
   if (fatal) throw fatal;
-  return { cancelled: isCancelled(), orders: work, depot, failures, doneCount: done };
+
+  /* ------------------- fallback depot when the file has none ------------------- */
+  if (!depotHasAddress && failures.some((f) => f.kind === 'depot')) {
+    const located = work.filter(
+      (o) => o.selected && typeof o.lng === 'number' && typeof o.lat === 'number' && Number.isFinite(o.lng) && Number.isFinite(o.lat),
+    );
+    if (located.length) {
+      const lng = located.reduce((s, o) => s + (o.lng as number), 0) / located.length;
+      const lat = located.reduce((s, o) => s + (o.lat as number), 0) / located.length;
+      depot = {
+        name: depotOption.name,
+        address: depotOption.address,
+        phone: depotOption.phone,
+        lng,
+        lat,
+        source: 'manual',
+        geoLevel: '片区中心',
+        geoLabel: '按订单分布估算的临时集货点',
+      };
+      const idx = failures.findIndex((f) => f.kind === 'depot');
+      if (idx >= 0) failures.splice(idx, 1);
+      warnings.push('报表未提供集货点地址，已按订单分布中心估算起终点；补充集货点地址后里程会更准确。');
+    }
+  }
+
+  return { cancelled: isCancelled(), orders: work, depot, failures, warnings, doneCount: done };
 }
 
 function formatCap(n: number): string {

@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { Plan } from '../types';
 import { formatClock, formatDuration, formatKm } from './planner';
 import { buildLoadingGroups, deliveryLabel } from './loading';
@@ -32,7 +31,9 @@ function routingLabel(mode: string): string {
 }
 
 /** Export an Excel workbook containing the loading list, vehicle summary and order detail. */
-export function exportPlanWorkbook(plan: Plan): void {
+export async function exportPlanWorkbook(plan: Plan): Promise<void> {
+  // Load SheetJS on demand so the initial page bundle stays small.
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   /* ------------------------------ 装车单 sheet ------------------------------ */

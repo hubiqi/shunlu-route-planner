@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type { WorkBook } from 'xlsx';
 import type { DepotOption, ImportResult, Order } from '../types';
 import { buildFullAddress } from './address';
 import { getCachedGeocode } from './storage';
@@ -127,8 +127,9 @@ function parseDate(v: unknown): string {
   if (typeof v === 'number' && Number.isFinite(v)) {
     // Excel serial date (1900 date system)
     if (v > 20000 && v < 80000) {
-      const d = XLSX.SSF.parse_date_code(v);
-      if (d) return `${d.y}-${pad(d.m)}-${pad(d.d)}`;
+      // Excel 1900 date system: serial 25569 = 1970-01-01 (incl. the 1900 leap-year bug).
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+      if (!Number.isNaN(d.getTime())) return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
     }
     return '';
   }
@@ -201,10 +202,26 @@ export function buildDepotOptions(orders: Order[]): DepotOption[] {
 }
 
 /** Parse an Excel/CSV installation management report. Throws a user-readable Error on failure. */
-export function parseOrderFile(data: ArrayBuffer | Uint8Array, fileName: string): ImportResult {
-  let wb: XLSX.WorkBook;
+export async function parseOrderFile(data: ArrayBuffer | Uint8Array, fileName: string): Promise<ImportResult> {
+  // Load SheetJS on demand: it is the largest dependency and is not needed to view an existing plan.
+  const XLSX = await import('xlsx');
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  let wb: WorkBook;
   try {
-    wb = XLSX.read(data, { type: 'array', cellDates: false, raw: true });
+    // Real workbooks are ZIP (.xlsx) or OLE (.xls); everything else is treated as text (CSV).
+    const isWorkbook = (bytes[0] === 0x50 && bytes[1] === 0x4b) || (bytes[0] === 0xd0 && bytes[1] === 0xcf);
+    if (isWorkbook) {
+      wb = XLSX.read(bytes, { type: 'array', cellDates: false, raw: true });
+    } else {
+      // Decode UTF-8 first; fall back to GBK for CSV files exported from Excel on Chinese Windows.
+      let text: string;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        text = new TextDecoder('gbk').decode(bytes);
+      }
+      wb = XLSX.read(text, { type: 'string', raw: true });
+    }
   } catch (e) {
     throw new Error('文件无法读取，请确认是有效的 Excel（.xlsx / .xls）或 CSV 文件');
   }
